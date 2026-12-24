@@ -1,0 +1,51 @@
+[
+ {
+  "id": "shop",
+  "name": "My shop",
+  "source": "~/projects/shop",
+  "exclude": [],
+  "sources": [
+   "**/*.html",
+   "**/*.css",
+   "**/*.js"
+  ],
+  "run": [
+   "python3",
+   "-I",
+   "-m",
+   "http.server",
+   "{port}",
+   "--bind",
+   "127.0.0.1"
+  ],
+  "edit_port": 8921
+ },
+ {
+  "id": "blog",
+  "name": "My blog",
+  "live_url": "https://blog.example.com",
+  "source": "~/projects/blog",
+  "exclude": [
+   ".next"
+  ],
+  "sources": [
+   "src/**/*"
+  ],
+  "run": [
+   "node_modules/.bin/next",
+   "dev",
+   "-H",
+   "127.0.0.1",
+   "-p",
+   "{port}"
+  ],
+  "edit_port": 8922,
+  "start_path": "/",
+  "deploy": [
+   "npm",
+   "run",
+   "deploy"
+  ],
+  "hint": "Next.js with Tailwind. Prefer existing Tailwind steps over custom pixel values."
+ }
+]

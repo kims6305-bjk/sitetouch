@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>sitetouch overview</title>
+<!-- 다시 만들기: node docs/make_shots.mjs (이 파일을 ?lang=en|ko 로 열어 overview.<lang>.png를 찍는다) -->
+<style>
+*{box-sizing:border-box;margin:0}body{width:1280px;height:800px;padding:44px 48px;background:#101a2c;color:#eef3fb;font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans CJK KR",Inter,system-ui,sans-serif;word-break:keep-all}
+h1{font-size:44px;letter-spacing:-.02em}.sub{font-size:22px;color:#a9b8d0;margin-top:8px}
+.shots{position:relative;height:452px;margin-top:28px}.pc{position:absolute;left:0;top:0;width:940px;height:452px;border-radius:14px;object-fit:cover;object-position:top;border:1px solid #33435f}
+.phone{position:absolute;right:0;top:0;width:213px;height:452px;border-radius:20px;object-fit:cover;object-position:bottom;border:4px solid #33435f}
+.steps{display:flex;gap:16px;margin-top:28px}.steps div{flex:1 1 0;min-width:0;background:#1a2740;border-radius:12px;padding:18px 20px}
+b{display:block;font-size:21px;margin-bottom:6px;color:#8fc1ff}p{font-size:17px;line-height:1.45;color:#d3ddec}
+</style>
+<h1 data-k="title"></h1><div class="sub" data-k="sub"></div>
+<div class="shots"><img class="pc"><img class="phone"></div>
+<div class="steps"><div><b data-k="a"></b><p data-k="a2"></p></div><div><b data-k="b"></b><p data-k="b2"></p></div><div><b data-k="c"></b><p data-k="c2"></p></div><div><b data-k="d"></b><p data-k="d2"></p></div></div>
+<script>
+const lang=new URLSearchParams(location.search).get('lang')==='ko'?'ko':'en';
+const T={en:{title:'Click it. Change it. Get it in your code.',sub:'A visual editor for sites you already have, on your computer and your phone.',
+a:'1. Pick',a2:'Click what you want to fix on your running site.',b:'2. Change',b2:'Size, color, spacing, wording, or a plain-language note.',c:'3. Save',c2:'Simple wording is done on the spot. The rest goes to your coding agent.',d:'4. Check, then apply',d2:'Compare before and after. Your own files change only when you apply.'},
+ko:{title:'누르고, 고치면, 코드에 들어갑니다',sub:'이미 만든 내 사이트를 PC와 폰에서 눈으로 보며 고치는 도구',
+a:'1. 고르기',a2:'켜 둔 내 사이트에서 고치고 싶은 곳을 누릅니다.',b:'2. 바꾸기',b2:'크기, 색, 여백, 문구를 바꾸거나 메모를 남깁니다.',c:'3. 저장',c2:'간단한 문구는 바로 고쳐지고, 나머지는 코딩 에이전트가 맡습니다.',d:'4. 확인하고 적용',d2:'전후를 비교합니다. 적용을 누르기 전에는 원본이 그대로입니다.'}}[lang];
+document.documentElement.lang=lang;document.querySelectorAll('[data-k]').forEach(e=>{e.textContent=T[e.dataset.k]});
+document.querySelector('.pc').src=`images/edit.${lang}.png`;document.querySelector('.phone').src=`images/phone.${lang}.png`;
+</script>

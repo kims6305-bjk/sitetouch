@@ -1,0 +1,15 @@
+{
+  "name": "sitetouch",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "python3 server.py serve",
+    "demo": "python3 server.py demo",
+    "test": "python3 test_server.py && node test_ui.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.64.1"
+  }
+}

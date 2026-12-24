@@ -1,0 +1,6 @@
+node_modules/
+data/
+sites.json
+__pycache__/
+shots/
+.DS_Store
