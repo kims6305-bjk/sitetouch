@@ -103,7 +103,8 @@ async function test(name, work) {
     console.log(`실패  ${name}\n${String(e.stack).split('\n').slice(0, 14).join('\n')}`);
   }
 }
-async function until(check, what, ms = 30000) {
+const WAIT = 150000; // 도구가 사이트를 기다리는 시간(READY_SECONDS)보다 길게. 느린 CI 컴퓨터에서 먼저 포기하지 않는다
+async function until(check, what, ms = WAIT) {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => { setTimeout(r, 100); })) { // 새로고침되는 순간의 오류는 다시 본다
     const v = await Promise.resolve().then(check).catch((e) => { if (!/context was destroyed|navigation/.test(e.message)) throw e; });
     if (v) return v;
@@ -170,7 +171,9 @@ const settled = (p) => p.evaluate(() => new Promise((r) => { requestAnimationFra
 
 async function korean() {
   const pc = await browser.newContext({ viewport: { width: 1280, height: 850 }, locale: 'ko-KR' });
+  pc.setDefaultTimeout(WAIT);
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: 'ko-KR' });
+  phone.setDefaultTimeout(WAIT);
 
   await test('목록에서 화면 수정을 누르면 새 탭에 열린다', async () => {
     const p = await pc.newPage();
@@ -463,10 +466,10 @@ async function korean() {
     await field(p, '글자 크기 (px)', '34');
     assert.equal(requests().length, before + 2);
     const [direct, delegate] = ['direct', 'delegate'].map((k) => requests().slice(before).find((id) => readRequest(id, 'request.json').items[0].textChange ? k === 'direct' : k === 'delegate'));
-    const first = await until(() => { const s = readRequest(direct, 'status.json'); return !['queued', 'processing'].includes(s.status) && s; }, '바로 저장', 90000);
+    const first = await until(() => { const s = readRequest(direct, 'status.json'); return !['queued', 'processing'].includes(s.status) && s; }, '바로 저장', WAIT);
     assert.equal(first.status, 'done', JSON.stringify(first));
-    await until(() => readRequest(delegate, 'status.json').status === 'delegated', '전달', 60000);
-    await p.locator('.sent', { hasText: '에이전트가 고치는 중' }).waitFor({ timeout: 60000 });
+    await until(() => readRequest(delegate, 'status.json').status === 'delegated', '전달', WAIT);
+    await p.locator('.sent', { hasText: '에이전트가 고치는 중' }).waitFor({ timeout: WAIT });
     await until(async () => (await saved(p)).changes.length === 1, '바로 저장한 것만 걷힘');
     await until(() => p.locator('.lead').innerText().then((t) => t === '걸어갈 수 있는 가게만 모았어요.'), '실제 화면');
     await p.locator('.panel').waitFor();
@@ -496,11 +499,11 @@ async function korean() {
     await p.locator('.sent').waitFor();
     const id = requests().at(-1);
     assert.deepEqual(readRequest(id, 'request.json').items[0].notes, ['안내를 더 친절하게']);
-    await until(() => readRequest(id, 'status.json').status === 'delegated', '전달', 60000);
+    await until(() => readRequest(id, 'status.json').status === 'delegated', '전달', WAIT);
     const file = join(ROOT, 'data/work/demo/src/index.html');
     writeFileSync(file, readFileSync(file, 'utf8').replace('문의는 전화로', '궁금하면 전화 주세요'));
     assert.equal(JSON.parse(finish(id)).verdict, 'look');
-    await p.locator('.sent', { hasText: '확인 필요' }).waitFor({ timeout: 20000 });
+    await p.locator('.sent', { hasText: '확인 필요' }).waitFor({ timeout: WAIT });
     await until(() => p.locator('#end').innerText().then((t) => t === '궁금하면 전화 주세요'), '실제 화면');
     await press(p, '직접 봤어요, 괜찮아요');
     await until(async () => (await saved(p)).changes.length === 0, '걷힘');
@@ -593,7 +596,7 @@ async function korean() {
       await p.locator('dialog button', { hasText: '닫기' }).click();
       if (name === 'phone') {
         p.on('dialog', (d) => d.accept());
-        await until(() => readRequest(requests().at(-1), 'status.json').status === 'delegated', '전달', 60000);
+        await until(() => readRequest(requests().at(-1), 'status.json').status === 'delegated', '전달', WAIT);
         await p.getByRole('button', { name: '요청 취소' }).first().click();
         await p.locator('.pill.cancelled').first().waitFor();
         await p.getByRole('button', { name: '배포', exact: true }).click();
@@ -626,7 +629,9 @@ const clean = async (loc, what) => {
 
 async function english() {
   const pc = await browser.newContext({ viewport: { width: 1280, height: 850 }, locale: 'en-US', permissions: ['clipboard-read', 'clipboard-write'] });
+  pc.setDefaultTimeout(WAIT);
   const phone = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: 'en-GB' });
+  phone.setDefaultTimeout(WAIT);
   const shadow = (p) => p.locator('screen-edit-panel').locator('.panel, .opener, .toast');
   const allClean = async (p, what) => { for (const part of await shadow(p).all()) if (await part.isVisible()) await clean(part, what); };
 
@@ -709,7 +714,7 @@ async function english() {
   await test('창구 없음: 붙여넣을 한 문장과 복사 단추', async () => {
     const p = await open(pc);
     await press(p, 'Save (3)');
-    await p.locator('.sent .prompt').waitFor({ timeout: 60000 });
+    await p.locator('.sent .prompt').waitFor({ timeout: WAIT });
     const id = requests().at(-1);
     const want = `Read ${join(ROOT, 'data/requests', id, 'request.md')} and do what it says.`;
     assert.equal(await p.locator('.sent .prompt').innerText(), want);
