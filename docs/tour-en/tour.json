@@ -1,0 +1,229 @@
+{
+  "title": "Click your site, change its code",
+  "tagline": "Change your running site. The edit is checked, then goes into your code",
+  "lang": "en",
+  "zones": [
+    {
+      "id": "z0",
+      "name": "Pick"
+    },
+    {
+      "id": "z1",
+      "name": "Sort"
+    },
+    {
+      "id": "z2",
+      "name": "Edit"
+    },
+    {
+      "id": "z3",
+      "name": "Check, apply"
+    },
+    {
+      "id": "z4",
+      "name": "Your folder"
+    }
+  ],
+  "parts": [
+    {
+      "id": "edit",
+      "zone": "z0",
+      "name": "Editor",
+      "does": "Change size, color, or wording on your running site, or leave a note",
+      "paths": [
+        "overlay.js"
+      ],
+      "outside": false
+    },
+    {
+      "id": "take",
+      "zone": "z1",
+      "name": "Request sorter",
+      "does": "Finds the spot in a copy, then edits it or hands it over",
+      "paths": [
+        "server.py"
+      ],
+      "outside": false
+    },
+    {
+      "id": "direct",
+      "zone": "z2",
+      "name": "Quick text edit",
+      "does": "Changes wording that appears only once in the code",
+      "paths": [
+        "server.py"
+      ],
+      "outside": false
+    },
+    {
+      "id": "agent",
+      "zone": "z2",
+      "name": "Your coding agent",
+      "does": "Reads the request file and edits the code in the copy",
+      "paths": [],
+      "outside": true
+    },
+    {
+      "id": "check",
+      "zone": "z3",
+      "name": "Automatic check",
+      "does": "Opens the page, compares the values, and takes a screenshot",
+      "paths": [
+        "shot.mjs",
+        "server.py"
+      ],
+      "outside": false
+    },
+    {
+      "id": "apply",
+      "zone": "z3",
+      "name": "Apply to source",
+      "does": "Backs up your files, then applies the change when you say so",
+      "paths": [
+        "server.py"
+      ],
+      "outside": false
+    },
+    {
+      "id": "own",
+      "zone": "z4",
+      "name": "Your project",
+      "does": "Stays the same until you press Apply",
+      "paths": [],
+      "outside": true
+    }
+  ],
+  "links": [
+    {
+      "from": "edit",
+      "to": "take",
+      "says": "your changes",
+      "proof": {
+        "path": "overlay.js",
+        "quote": "await call('/__edit/save'"
+      }
+    },
+    {
+      "from": "take",
+      "to": "direct",
+      "says": "simple wording",
+      "proof": {
+        "path": "server.py",
+        "quote": "(process_direct if st[\"kind\"] == \"direct\" else process_delegate)(site, st[\"id\"])"
+      }
+    },
+    {
+      "from": "take",
+      "to": "agent",
+      "says": "request file",
+      "proof": {
+        "path": "server.py",
+        "quote": "write_atomic(folder / \"request.md\", request_markdown(site, request, reason).encode(\"utf-8\"))"
+      }
+    },
+    {
+      "from": "direct",
+      "to": "check",
+      "says": "edited code",
+      "proof": {
+        "path": "server.py",
+        "quote": "result = verify(request, site.start_run(), folder / \"after.png\")\n        if result[\"verdict\"] != \"pass\":"
+      }
+    },
+    {
+      "from": "agent",
+      "to": "check",
+      "says": "says it's done",
+      "proof": {
+        "path": "server.py",
+        "quote": "result = verify(request, site.start_run(), folder / \"after.png\")\n            note = "
+      }
+    },
+    {
+      "from": "check",
+      "to": "apply",
+      "says": "check result",
+      "proof": {
+        "path": "server.py",
+        "quote": "read_json(folder / \"result.json\", {}).get(\"counts\", {})"
+      }
+    },
+    {
+      "from": "apply",
+      "to": "own",
+      "says": "changed files",
+      "proof": {
+        "path": "server.py",
+        "quote": "path = safe_target(site.source, rel)"
+      }
+    }
+  ],
+  "stories": [
+    {
+      "name": "Changing a style",
+      "beats": [
+        {
+          "part": "edit",
+          "text": "Click the headline, make it bigger, and save"
+        },
+        {
+          "part": "take",
+          "text": "Your changes are written up as a request file"
+        },
+        {
+          "part": "agent",
+          "text": "Your agent reads the request and edits the copy"
+        },
+        {
+          "part": "check",
+          "text": "The page is opened to see if the size matches"
+        },
+        {
+          "part": "apply",
+          "text": "Look at before and after, then press Apply to source"
+        },
+        {
+          "part": "own",
+          "text": "Only the changed files go into your project"
+        }
+      ]
+    },
+    {
+      "name": "Fixing wording",
+      "beats": [
+        {
+          "part": "edit",
+          "text": "Fix a typo and save"
+        },
+        {
+          "part": "take",
+          "text": "It looks for that text and finds just one match"
+        },
+        {
+          "part": "direct",
+          "text": "The code is edited right away, no agent needed"
+        },
+        {
+          "part": "check",
+          "text": "The page is opened to see the new wording"
+        }
+      ]
+    }
+  ],
+  "built": {
+    "files": {
+      "overlay.js": {
+        "at": "overlay.js",
+        "id": "0e87efb5bdaf46cada7590deb021a77aa95a83b4"
+      },
+      "server.py": {
+        "at": "server.py",
+        "id": "1dabb5b06260c67ec61388942ec110fc6e7cfb01"
+      },
+      "shot.mjs": {
+        "at": "shot.mjs",
+        "id": "b996a0c864dcfa5e7c9dc2e252d76e3d4c44ddc6"
+      }
+    }
+  }
+}

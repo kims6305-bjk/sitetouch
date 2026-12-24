@@ -1,5 +1,7 @@
 # sitetouch
 
+![sitetouch: 화면을 누르면 코드로 이어진다](docs/images/cover.png)
+
 [English](README.md) | **한국어**
 
 ![고칠 곳을 고르고, 바꾸고, 저장하고, 확인한 뒤 적용합니다](docs/images/overview.ko.png)
@@ -7,6 +9,15 @@
 만들고 있는 사이트에서 고칠 곳을 누르고 모양이나 문구를 바꾸면, 그 변경이 코드에 들어갑니다. 폰에서도 됩니다.
 
 간단한 문구는 바로 고쳐집니다. 나머지는 Claude Code나 Codex 같은 코딩 에이전트가 처리할 수 있는 정확한 요청이 됩니다. 작업이 끝나면 sitetouch가 페이지를 열어 요청한 대로 바뀌었는지 확인합니다.
+
+## 한눈에 보는 동작
+
+<img src="docs/tour/tour.gif" alt="화면을 눌러 코드 고치기 — 내 사이트에서 누르고 바꾸면, 확인을 거쳐 내 코드에 들어간다" width="960">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/tour/map-dark.png">
+  <img src="docs/tour/map-light.png" alt="화면을 눌러 코드 고치기 — 내 사이트에서 누르고 바꾸면, 확인을 거쳐 내 코드에 들어간다">
+</picture>
 
 ## 써 보기
 

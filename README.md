@@ -1,5 +1,7 @@
 # sitetouch
 
+![sitetouch: click your site, change its code](docs/images/cover.png)
+
 **English** | [한국어](README.ko.md)
 
 ![Pick something on your site, change it, save, check, then apply](docs/images/overview.en.png)
@@ -7,6 +9,15 @@
 Click anything on a site you're building, change how it looks or what it says, and get the change in your code. It works from a phone too.
 
 Simple text edits are made right away. Everything else becomes a precise request that your coding agent can carry out, such as Claude Code or Codex. sitetouch then opens the page and checks that the result matches what you asked for.
+
+## How it works at a glance
+
+<img src="docs/tour-en/tour.gif" alt="Click your site, change its code — Change your running site. The edit is checked, then goes into your code" width="960">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/tour-en/map-dark.png">
+  <img src="docs/tour-en/map-light.png" alt="Click your site, change its code — Change your running site. The edit is checked, then goes into your code">
+</picture>
 
 ## Try it
 

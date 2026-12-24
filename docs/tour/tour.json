@@ -1,0 +1,229 @@
+{
+  "title": "화면을 눌러 코드 고치기",
+  "tagline": "내 사이트에서 누르고 바꾸면, 확인을 거쳐 내 코드에 들어간다",
+  "lang": "ko",
+  "zones": [
+    {
+      "id": "z0",
+      "name": "고르기"
+    },
+    {
+      "id": "z1",
+      "name": "받기"
+    },
+    {
+      "id": "z2",
+      "name": "고치기"
+    },
+    {
+      "id": "z3",
+      "name": "확인하고 적용"
+    },
+    {
+      "id": "z4",
+      "name": "내 폴더"
+    }
+  ],
+  "parts": [
+    {
+      "id": "edit",
+      "zone": "z0",
+      "name": "편집 화면",
+      "does": "켜 둔 사이트 위에서 크기·색·문구를 바꾸고 메모를 남긴다",
+      "paths": [
+        "overlay.js"
+      ],
+      "outside": false
+    },
+    {
+      "id": "take",
+      "zone": "z1",
+      "name": "요청 정리",
+      "does": "복사본에서 고칠 곳을 찾아 바로 고칠지 맡길지 나눈다",
+      "paths": [
+        "server.py"
+      ],
+      "outside": false
+    },
+    {
+      "id": "direct",
+      "zone": "z2",
+      "name": "바로 고치기",
+      "does": "코드에 한 번만 나오는 문구를 바꾼다",
+      "paths": [
+        "server.py"
+      ],
+      "outside": false
+    },
+    {
+      "id": "agent",
+      "zone": "z2",
+      "name": "코딩 에이전트",
+      "does": "요청 파일을 읽고 복사본의 코드를 고친다",
+      "paths": [],
+      "outside": true
+    },
+    {
+      "id": "check",
+      "zone": "z3",
+      "name": "자동 확인",
+      "does": "페이지를 열어 바뀐 값을 비교하고 사진을 찍는다",
+      "paths": [
+        "shot.mjs",
+        "server.py"
+      ],
+      "outside": false
+    },
+    {
+      "id": "apply",
+      "zone": "z3",
+      "name": "원본에 적용",
+      "does": "전후를 비교하고 적용을 누르면 백업 후 반영한다",
+      "paths": [
+        "server.py"
+      ],
+      "outside": false
+    },
+    {
+      "id": "own",
+      "zone": "z4",
+      "name": "내 프로젝트",
+      "does": "적용을 누르기 전에는 바뀌지 않는다",
+      "paths": [],
+      "outside": true
+    }
+  ],
+  "links": [
+    {
+      "from": "edit",
+      "to": "take",
+      "says": "바꾼 내용",
+      "proof": {
+        "path": "overlay.js",
+        "quote": "await call('/__edit/save'"
+      }
+    },
+    {
+      "from": "take",
+      "to": "direct",
+      "says": "간단한 문구",
+      "proof": {
+        "path": "server.py",
+        "quote": "(process_direct if st[\"kind\"] == \"direct\" else process_delegate)(site, st[\"id\"])"
+      }
+    },
+    {
+      "from": "take",
+      "to": "agent",
+      "says": "요청 파일",
+      "proof": {
+        "path": "server.py",
+        "quote": "write_atomic(folder / \"request.md\", request_markdown(site, request, reason).encode(\"utf-8\"))"
+      }
+    },
+    {
+      "from": "direct",
+      "to": "check",
+      "says": "고친 코드",
+      "proof": {
+        "path": "server.py",
+        "quote": "result = verify(request, site.start_run(), folder / \"after.png\")\n        if result[\"verdict\"] != \"pass\":"
+      }
+    },
+    {
+      "from": "agent",
+      "to": "check",
+      "says": "완료 알림",
+      "proof": {
+        "path": "server.py",
+        "quote": "result = verify(request, site.start_run(), folder / \"after.png\")\n            note = "
+      }
+    },
+    {
+      "from": "check",
+      "to": "apply",
+      "says": "확인 결과",
+      "proof": {
+        "path": "server.py",
+        "quote": "read_json(folder / \"result.json\", {}).get(\"counts\", {})"
+      }
+    },
+    {
+      "from": "apply",
+      "to": "own",
+      "says": "바뀐 파일",
+      "proof": {
+        "path": "server.py",
+        "quote": "path = safe_target(site.source, rel)"
+      }
+    }
+  ],
+  "stories": [
+    {
+      "name": "모양을 바꿀 때",
+      "beats": [
+        {
+          "part": "edit",
+          "text": "제목을 누르고 크기를 키운 뒤 저장한다"
+        },
+        {
+          "part": "take",
+          "text": "바꾼 요소와 전후 값을 요청 파일로 정리한다"
+        },
+        {
+          "part": "agent",
+          "text": "에이전트가 요청을 읽고 복사본의 코드를 고친다"
+        },
+        {
+          "part": "check",
+          "text": "페이지를 열어 요청한 크기와 맞는지 본다"
+        },
+        {
+          "part": "apply",
+          "text": "전후 사진을 보고 원본에 적용을 누른다"
+        },
+        {
+          "part": "own",
+          "text": "바뀐 파일만 내 프로젝트에 들어간다"
+        }
+      ]
+    },
+    {
+      "name": "문구만 바꿀 때",
+      "beats": [
+        {
+          "part": "edit",
+          "text": "오타를 고치고 저장한다"
+        },
+        {
+          "part": "take",
+          "text": "그 글이 코드에서 한 곳에만 있는지 찾는다"
+        },
+        {
+          "part": "direct",
+          "text": "에이전트 없이 바로 고친다"
+        },
+        {
+          "part": "check",
+          "text": "새 문구가 화면에 보이는지 확인한다"
+        }
+      ]
+    }
+  ],
+  "built": {
+    "files": {
+      "overlay.js": {
+        "at": "overlay.js",
+        "id": "0e87efb5bdaf46cada7590deb021a77aa95a83b4"
+      },
+      "server.py": {
+        "at": "server.py",
+        "id": "1dabb5b06260c67ec61388942ec110fc6e7cfb01"
+      },
+      "shot.mjs": {
+        "at": "shot.mjs",
+        "id": "b996a0c864dcfa5e7c9dc2e252d76e3d4c44ddc6"
+      }
+    }
+  }
+}
