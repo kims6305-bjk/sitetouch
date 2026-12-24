@@ -317,7 +317,7 @@ def api(port, path, body=None):
     return code, json.loads(data.decode("utf-8"))
 
 
-def until(check, seconds=60, what="조건"):
+def until(check, seconds=150, what="조건"):  # 도구가 사이트를 기다리는 시간(READY_SECONDS)보다 길게
     limit = time.time() + seconds
     while time.time() < limit:
         value = check()
