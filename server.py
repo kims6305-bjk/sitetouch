@@ -34,6 +34,7 @@ import tempfile
 import threading
 import time
 import tokenize
+import unicodedata
 import urllib.parse
 import zlib
 from pathlib import Path
@@ -116,7 +117,7 @@ TEXT = {
     # 바로 저장하지 않은 이유
     "why.item": ("항목 {n}: {why}", "item {n}: {why}"),
     "why.dirty": ("작업본에 아직 커밋하지 않은 변경이 있음", "the working copy has uncommitted changes"),
-    "why.unseen": ("바꾼 뒤 화면에서 확인되지 않음", "the change didn't show up on the page"),
+    "why.unseen": ("바꾼 뒤 화면에서 확인되지 않음 ({why})", "the change couldn't be confirmed on the page ({why})"),
     "why.python": ("파이썬 코드를 읽지 못함", "the Python code couldn't be read"),
     "why.docstring": ("화면 글이 아니라 코드 설명(docstring)에 있음", "the text is in a docstring, not on the page"),
     "why.comment": ("주석 안에 있음", "the text is inside a comment"),
@@ -139,6 +140,12 @@ TEXT = {
     "check.failed": ("확인용 브라우저가 화면을 찍지 못했어요.", "The browser used for checks couldn't capture the page."),
     "check.look": ("자동으로 비교할 게 없어요. 화면을 직접 보고 괜찮으면 확인을 눌러 주세요.", "There's nothing to compare automatically. Take a look, then confirm it."),
     "check.fail": ("요청한 값과 실제 화면이 달라요.", "The page doesn't match what you asked for."),
+    "check.hidden": ("고친 곳이 화면에 보이지 않아요. 직접 보고 괜찮으면 확인을 눌러 주세요.", "What you changed isn't visible on the page. Take a look, then confirm it."),
+    "check.unopened": ("고친 화면을 열지 못했어요: {why}. 직접 보고 괜찮으면 확인을 눌러 주세요.", "Couldn't open the view you edited: {why}. Take a look, then confirm it."),
+    "step.gone": ("순서대로 누를 것이 없음", "the next thing to press isn't there"),
+    "step.unsure": ("누를 것이 여럿이라 확신할 수 없음", "more than one thing matches the next step"),
+    "step.risky": ("되돌리기 어려워 보이는 단추라 누르지 않음", "the next button looks hard to undo, so it wasn't pressed"),
+    "step.covered": ("누를 것이 가려져 있음", "the next thing to press is covered or can't be pressed"),
     "check.unchecked": ("자동 확인을 못 했어요. {why} 화면을 직접 보고 괜찮으면 확인을 눌러 주세요.", "This wasn't checked automatically. {why} Take a look, then confirm it."),
     "check.stopped": ("확인하는 중에 멈췄어요. finish를 다시 실행해 주세요.", "The check was interrupted. Run finish again."),
     # 끝내기와 되돌리기
@@ -271,6 +278,7 @@ TEXT = {
     "md.selector": ("선택자", "Selector"),
     "md.tag": ("태그", "Tag"),
     "md.text": ("글자", "Text"),
+    "md.steps": ("이 화면을 여는 순서 (페이지를 연 뒤 차례로 누름)", "How to open this view (press in order after the page loads)"),
     "md.component": ("컴포넌트(안쪽부터)", "Components (innermost first)"),
     "md.scope": ("범위", "Scope"),
     "md.scope_all": ("같은 모양 {n}개 모두 (문구는 이 요소만)", "all {n} similar elements (text changes apply to this one only)"),
@@ -280,9 +288,9 @@ TEXT = {
     "md.note": ("메모(주인의 요청)", "Note (request from the owner)"),
     "md.end": ("끝나면", "When you're done"),
     "md.end_how": ("작업본에 커밋하지 말고 아래를 실행한다. 확인까지 해 준다. 결과의 verdict가 fail이면 고친 뒤 다시 실행한다. "
-                   "look과 unchecked는 주인이 직접 볼 차례라는 뜻이니 그대로 끝낸다.",
+                   "look과 unchecked, 그리고 checks에 hidden이나 unopened만 있는 fail은 주인이 직접 볼 차례라는 뜻이니 그대로 끝낸다.",
                    "Don't commit in the working copy. Run the command below, which also checks the result. If the verdict is fail, fix it and run it again. "
-                   "If it's look or unchecked, stop there: the owner will check it."),
+                   "If it's look or unchecked, or a fail with only hidden or unopened checks, stop there: the owner will check it."),
     "md.did": ("한 일", "what you did"),
     "hook.text": ("화면 수정 요청이 왔어요. 아래 파일을 읽고 그대로 처리해 주세요.\n사이트: {site}\n요청: {id}\n파일: {file}\n끝낼 때: {command}",
                   "There's a new screen edit request. Read the file below and do what it says.\nSite: {site}\nRequest: {id}\nFile: {file}\nWhen done: {command}"),
@@ -357,6 +365,8 @@ TEXT = {
     "list.n_ok": ("일치 {n}", "{n} matched"),
     "list.n_mismatch": ("불일치 {n}", "{n} different"),
     "list.n_missing": ("못 찾음 {n}", "{n} not found"),
+    "list.n_hidden": ("안 보임 {n}", "{n} not visible"),
+    "list.n_unopened": ("못 엶 {n}", "{n} couldn't be opened"),
     "list.n_look": ("눈으로 확인 {n}", "{n} to look at"),
     "list.confirmed": ("직접 보고 확인함", "confirmed by you"),
     # 편집 화면
@@ -1104,6 +1114,23 @@ for _side in ("top", "right", "bottom", "left"):
     STYLES["margin-" + _side] = LENGTH + "|auto"
 STYLES = {k: re.compile(v) for k, v in STYLES.items()}
 
+MOST_STEPS = 20  # 화면 하나를 여는 데 누르는 횟수의 상한
+RISKY = re.compile(  # overlay.js, shot.mjs와 같아야 한다. 시험이 비교한다
+    r"(?<![a-z])(?:send|submit|save|delete|remove|erase|destroy|discard|reset|clear|trash|pay|payment|check ?out|buy|purchase|order|transfer|withdraw|"
+    r"deposit|donate|refund|reserve|subscribe|unsubscribe|subscription|log ?in|log ?out|log ?off|sign ?in|sign ?out|sign ?up|register|join|agree|accept|"
+    r"consent|allow|approve|confirm|publish|post|upload|invite|apply)(?:t?ed|t?ing|e?s|d)?(?![a-z])|보내|보낸|전송|발송|제출|저장|삭제|지우|제거|비우기|초기화|폐기|결제|결재|구매|구입|주문|이체|"
+    r"송금|입금|출금|인출|충전|환불|후원|기부|예약|신청|접수|등록|가입|탈퇴|해지|로그인|로그아웃|동의|수락|승인|허용|확정|구독|게시|발행|업로드|올리기|초대|참여|투표|적용", re.I)
+
+
+def risky(*names):
+    """되돌리기 어려운 동작처럼 보이는 이름인지."""
+    for name in names:
+        text = re.sub("([a-z])([A-Z])", r"\1 \2", unicodedata.normalize("NFKC", name))
+        text = re.sub("[\\s_\u200b-\u200d\u2060\ufeff-]+", " ", text)
+        if RISKY.search(text) or RISKY.search(text.replace(" ", "")):
+            return True
+    return False
+
 
 def need(condition, what):
     if not condition:
@@ -1133,6 +1160,21 @@ def check_list(value, what, most, limit, least=0):
         check_text(one, what, limit, least)
 
 
+def check_steps(steps):
+    """화면을 여는 순서. 화면에서 온 값이라 기억하지 말았어야 할 단추가 섞였는지 다시 본다."""
+    what = "steps"
+    need(isinstance(steps, list) and len(steps) <= MOST_STEPS, what)
+    for step in steps:
+        check_keys(step, "selector tag text alt label cls same", what)
+        check_text(step["selector"], what, 2000, 1)
+        for name, limit in (("tag", 61), ("text", 80), ("alt", 80), ("label", 80), ("cls", 300)):
+            check_text(step[name], what, limit)
+        need(re.fullmatch(r"[a-zA-Z][a-zA-Z0-9-]*", step["tag"]) and step["tag"].lower() not in ("html", "select", "textarea", "option", "label", "form"), what)
+        need(is_int(step["same"], 1, 100000), what)
+        named = step["text"] or step["label"]
+        need(not risky(step["text"], step["alt"], step["label"], step["selector"].split(" > ")[-1], "" if named else step["cls"]), what)
+
+
 def check_save(body):
     check_keys(body, "path viewport items", "body")
     check_text(body["path"], "path", 2048, 1)
@@ -1141,7 +1183,8 @@ def check_save(body):
     need(all(is_int(v, 100, 10000) for v in body["viewport"].values()), "viewport")
     need(isinstance(body["items"], list) and 1 <= len(body["items"]) <= 100, "items")
     for item in body["items"]:
-        check_keys(item, "selector tag classes component text scope count styles textChange moved notes", "item")
+        check_keys(dict({"steps": []}, **item), "selector tag classes component text scope count styles textChange moved notes steps", "item")
+        check_steps(item.get("steps", []))  # 순서를 모르던 때 저장한 변경에는 없다
         check_text(item["selector"], "selector", 2000, 1)
         need(isinstance(item["tag"], str) and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9-]{0,60}", item["tag"]), "tag")
         check_list(item["classes"], "class", 200, 300, 1)
@@ -1511,6 +1554,8 @@ def request_markdown(site, request, reason=None):
     for number, item in enumerate(request["items"], 1):
         lines += ["", "### " + tr("md.item", n=number), "", line("md.selector", quoted(item["selector"])), line("md.tag", quoted(item["tag"])),
                   "- class: " + quoted(" ".join(item["classes"])), line("md.text", quoted(item["text"]))]
+        if item.get("steps"):
+            lines.append(line("md.steps", " → ".join(quoted(s["text"] or s["label"] or s["selector"]) for s in item["steps"])))
         if item["component"]:
             lines.append(line("md.component", ", ".join(quoted(c) for c in item["component"])))
         lines.append(line("md.scope", tr("md.scope_all", n=item["count"]) if item["scope"] == "all" else tr("md.scope_one")))
@@ -1580,8 +1625,9 @@ def look_for_browser():
 
 def take_shot(request, port, out):
     """사진을 찍고 계산값을 읽는다."""
+    views = len({json.dumps(i.get("steps")) for i in request["items"]})  # 순서가 다르면 페이지를 따로 연다
     return ask_browser({"url": "http://localhost:%d%s" % (port, request["path"]), "viewport": request["viewport"], "items": request["items"],
-                        "locale": request.get("locale", "en-US"), "out": str(out)}, "shot-%s.log" % request["site"])
+                        "locale": request.get("locale", "en-US"), "out": str(out)}, "shot-%s.log" % request["site"], min(600, 60 + 30 * views))
 
 
 def parse_color(value):
@@ -1619,12 +1665,21 @@ def style_ok(prop, change, got):
     return close_enough(prop, change["after"], got) and (got != change["before"] or change["before"] == change["after"])
 
 
+STUCK = {"gone": msg("step.gone"), "unsure": msg("step.unsure"), "risky": msg("step.risky"), "covered": msg("step.covered")}
+
+
 def judge(request, seen):
     """요청 값과 실제 값을 비교한 목록과 요약."""
     checks = []
     for number, (item, real) in enumerate(zip(request["items"], seen), 1):
         def add(what, result, want="", got="", number=number):
+            if hidden and result in ("ok", "look"):  # 값이 맞아도 보이지 않으면 통과가 아니다
+                result = "hidden"
             checks.append({"item": number, "what": what, "result": result, "want": want, "got": got})
+        hidden = bool(real) and not real.get("seen", True)
+        if real and real.get("stuck"):
+            add("view", "unopened", got=tr(STUCK[real["stuck"]]["key"]))
+            continue
         if item["textChange"]:
             want = item["textChange"]["after"].strip()
             got = " ".join(real["text"].split()) if real else ""
@@ -1643,11 +1698,14 @@ def judge(request, seen):
             add("moved", "look")
         for _ in item["notes"]:
             add("note", "look")
-    counts = {word: sum(c["result"] == word for c in checks) for word in ("ok", "mismatch", "missing", "look")}
-    bad = counts["mismatch"] + counts["missing"]
+    counts = {word: sum(c["result"] == word for c in checks) for word in ("ok", "mismatch", "missing", "hidden", "unopened", "look")}
+    wrong = counts["mismatch"] + counts["missing"]
+    bad = wrong + counts["hidden"] + counts["unopened"]
     checked = counts["ok"] + counts["mismatch"]
     verdict = "fail" if bad else "pass" if checked else "look"
-    return {"verdict": verdict, "checked": checked, "counts": counts, "checks": checks}
+    stuck = next((STUCK[r["stuck"]] for r in seen if r and r.get("stuck")), None)
+    why = msg("check.fail") if wrong else msg("check.unopened", why=stuck) if stuck else msg("check.hidden") if bad else None
+    return {"verdict": verdict, "checked": checked, "counts": counts, "checks": checks, "why": why}
 
 
 def verify(request, port, out, patience=10):
@@ -1703,7 +1761,7 @@ def process_direct(site, rid):
         site.build()
         result = verify(request, site.start_run(), folder / "after.png")
         if result["verdict"] != "pass":
-            reason = msg("why.unseen")
+            reason = msg("why.unseen", why=result["why"])
     except Problem as e:
         reason = e.msg
     if reason:
@@ -1790,7 +1848,7 @@ def finish(rid, message):
         try:
             site.build()
             result = verify(request, site.start_run(), folder / "after.png")
-            note = {"pass": None, "look": msg("check.look"), "fail": msg("check.fail")}[result["verdict"]]
+            note = {"pass": None, "look": msg("check.look"), "fail": result["why"]}[result["verdict"]]
         except Problem as e:  # 확인하지 못한 것은 통과로 적지 않는다
             unchecked = isinstance(e, Unchecked)
             result = {"verdict": "unchecked" if unchecked else "fail", "checked": 0, "counts": {}, "checks": []}
@@ -2847,7 +2905,7 @@ async function ship(site){const p=await call('/api/preview?site='+encodeURICompo
   row(button(x('yes'),async()=>{await call('/api/deploy',{site:site.id,head:p.head});$('dialog').close();toast(x('started'))},'main'),closer(t('no')))),'main');
  show(el('h3',{},x('title',{name:site.name})),p.blocked?el('p',{class:'bad'},p.blocked):null,el('p',{},files()),el('ul',{},p.files.map(f=>el('li',{},f))),
   diffView(p.diff),row(p.blocked?null:go,closer()))}
-function result(h){const parts=['ok','mismatch','missing','look'].filter(k=>h.counts[k]).map(k=>t('n_'+k,{n:h.counts[k]}));
+function result(h){const parts=['ok','mismatch','missing','hidden','unopened','look'].filter(k=>h.counts[k]).map(k=>t('n_'+k,{n:h.counts[k]}));
  return (h.verdict?t('result',{what:t(h.verdict)}):'')+(parts.length?' ('+parts.join(', ')+')':'')+(h.confirmed?' · '+t('confirmed'):'')}
 function entry(h,site){
  const photo=(n,x)=>el('figure',{},el('a',{href:'/file/'+h.id+'/'+n+'.png',target:'_blank'},el('img',{src:'/file/'+h.id+'/'+n+'.png',alt:t('photo',{when:x}),loading:'lazy'})),el('figcaption',{},x));

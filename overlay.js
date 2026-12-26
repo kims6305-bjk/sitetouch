@@ -99,6 +99,7 @@
     state.changes = state.changes.map((c) => {
       const left = minus(c, [done]);
       const snap = done.items.find((i) => i.id === c.id);
+      if (left?.steps) left.steps = left.steps.map((s) => ({ ...s, alt: renamed(s, done.items) }));
       if (!left || !snap) return left;
       for (const [name, v] of Object.entries(snap.styles)) if (left.styles[name]) left.styles[name].before = v.after;
       if (snap.textChange) {
@@ -150,10 +151,112 @@
     return names.slice(0, 5);
   }
 
-  const isTextOnly = (el) => el.childNodes.length > 0 && [...el.childNodes].every((n) => n.nodeType === 3 || n.nodeType === 8)
+  const isTextOnly = (el) => el.childNodes.length > 0 && [...el.childNodes].every((n) => n.nodeType === 3 || n.nodeType === 8 || n === host)
     && squash(el.textContent) !== '' && el.textContent.length <= 4000 && !['textarea', 'script', 'style'].includes(el.localName);
 
   const canWrite = (el) => isTextOnly(el) || !!changeOf(el)?.textChange; // 글을 다 지운 순간에도 이어서 쓸 수 있게
+
+  // ------------------------------------------------------------ 이 화면까지 누른 순서
+  // ---- 누를 것 가리기. overlay.js와 shot.mjs가 똑같이 쓰고 RISKY는 server.py에도 있다. 한쪽만 고치면 시험이 실패한다.
+  const RISKY = /(?<![a-z])(?:send|submit|save|delete|remove|erase|destroy|discard|reset|clear|trash|pay|payment|check ?out|buy|purchase|order|transfer|withdraw|deposit|donate|refund|reserve|subscribe|unsubscribe|subscription|log ?in|log ?out|log ?off|sign ?in|sign ?out|sign ?up|register|join|agree|accept|consent|allow|approve|confirm|publish|post|upload|invite|apply)(?:t?ed|t?ing|e?s|d)?(?![a-z])|보내|보낸|전송|발송|제출|저장|삭제|지우|제거|비우기|초기화|폐기|결제|결재|구매|구입|주문|이체|송금|입금|출금|인출|충전|환불|후원|기부|예약|신청|접수|등록|가입|탈퇴|해지|로그인|로그아웃|동의|수락|승인|허용|확정|구독|게시|발행|업로드|올리기|초대|참여|투표|적용/i;
+  const risky = (...names) => names.some((name) => {
+    const text = (name || '').normalize('NFKC').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[\s_\u200b-\u200d\u2060\ufeff-]+/g, ' ');
+    return RISKY.test(text) || RISKY.test(text.replace(/ /g, ''));
+  });
+  const clip = (s, n = 80) => Array.from((s || '').replace(/\s+/g, ' ').trim()).slice(0, n).join('');
+  const said = (el) => (el.localName === 'input' ? el.value : el.textContent);
+  const labelOf = (el) => clip(el.getAttribute('aria-label') || el.getAttribute('title'));
+  const shapeOf = (el) => clip(el.getAttribute('class'), 300);
+  /** 실제로 눌리는 것: 가까운 단추나 링크. 없으면 손가락 커서가 시작되는 상자. */
+  const pressed = (at) => {
+    const near = at.closest(`button, a, area, summary, input, select, textarea, option, label, [contenteditable=""], [contenteditable=true],
+      [role=button], [role=tab], [role^=menuitem], [role=option], [role=switch], [role=link]`);
+    let el = near || at.closest('svg') || at;
+    while (!near && el.parentElement && getComputedStyle(el.parentElement).cursor === 'pointer') el = el.parentElement;
+    return el;
+  };
+  /** 기억하지도 대신 누르지도 않을 것: 입력칸, 폼 제출, 다른 주소로 가는 링크, 되돌리기 어려워 보이는 단추. */
+  const unsafe = (el) => {
+    if (el.isContentEditable || el.matches('html, input:not([type=button]), select, textarea, option, label') || (el.form && el.type !== 'button')) return true;
+    const link = el.closest('a, area');
+    const href = link?.getAttribute('href') ?? '';
+    const stays = !href || /^\s*javascript:/i.test(href) || (href.includes('#') && String(link.href).split('#')[0] === location.href.split('#')[0]);
+    if (link && (link.hasAttribute('download') || !/^(_self)?$/i.test(link.getAttribute('target') || '') || link.hasAttribute('xlink:href') || !stays)) return true;
+    const names = [el, ...el.querySelectorAll('*')].flatMap((e) => [...e.attributes].filter((a) => /^(id|name|title|alt|aria-label|(xlink:)?href|data-.*)$/.test(a.name)).map((a) => a.value));
+    const labels = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => id && document.getElementById(id)?.textContent);
+    return risky(said(el), ...names, ...labels, clip(said(el)) || labelOf(el) ? '' : shapeOf(el)); // 글자가 없는 아이콘 단추는 class라도 본다
+  };
+  const alike = (el, step) => {
+    const text = clip(said(el));
+    if (labelOf(el) !== step.label) return false;
+    if (text || step.text) return text === step.text || (step.alt !== '' && text === step.alt);
+    return step.label !== '' || shapeOf(el) === step.cls;
+  };
+  // ---- 여기까지 같다
+
+  const MOST = 20; // server.py와 같은 상한. 넘으면 더 기억하지 않고, 안 열린 화면은 확인 필요가 된다
+  let trail = []; // 새로 열면 비는 것이 맞아서 저장하지 않는다. {step, before: 누르기 전 화면}
+  let trailPath = here();
+  let pressing = null; // 손가락을 댄 순간의 모습. 누르는 동안 글자가 바뀌어도 처음 것을 적는다
+
+  /** 지금 보이는 것들을 숫자 하나로. 글은 남기지 않는다. ponytail: 시계처럼 저절로 바뀌는 글이 있으면 순서가 줄지 않는다 */
+  function sight() {
+    let sum = 0;
+    for (const el of document.body?.querySelectorAll('*') || []) {
+      if (el === host || !seen(el)) continue;
+      const about = [...el.attributes].filter((a) => a.name !== 'value' && !/^(false|closed)$/.test(a.value) && (a.value || !/^(class|style)$/.test(a.name))).map((a) => a.name + a.value);
+      const text = el.localName + about + [...el.childNodes].map((n) => (n.nodeType === 3 ? n.nodeValue : '')).join('');
+      for (let i = 0; i < text.length; i += 1) sum = (Math.imul(sum, 31) + text.charCodeAt(i)) | 0;
+    }
+    return sum;
+  }
+  const seen = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && r.bottom + scrollY > 0 && el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false;
+  };
+
+  /** 지금 화면까지의 순서. 앞에서 본 화면으로 돌아왔으면 그 사이에 누른 것은 뺀다. */
+  function steps(now = sight()) {
+    if (trailPath !== here()) { trailPath = here(); trail = []; }
+    const back = trail.findIndex((s) => s.before === now);
+    if (back >= 0) trail = trail.slice(0, back);
+    return trail.map((s) => s.step);
+  }
+
+  function describe(target) {
+    const el = pressed(target);
+    const text = clip(said(el));
+    const label = labelOf(el);
+    const selector = selectorOf(el);
+    const typed = [...document.querySelectorAll('input, textarea')].filter(typing).map((i) => squash(i.value)).filter((v) => v.length > 1);
+    if (!selector || selector.length > 2000 || unsafe(el)) return null;
+    if (el.querySelector('[contenteditable]') || typed.some((v) => `${squash(said(el))} ${label}`.includes(v))) return null; // 입력한 글이 섞인 것
+    const step = { selector, tag: el.localName, text, alt: '', label, cls: shapeOf(el) };
+    step.same = [...document.getElementsByTagName(step.tag)].filter((e) => alike(e, step)).length;
+    return { el, step, before: sight() };
+  }
+  function remember(e) {
+    const { target } = e;
+    if (!e.isTrusted || e.button || e.composedPath()[0] !== target || target.nodeType !== 1) return; // 프로그램이 만든 클릭과 안을 볼 수 없는 부품은 뺀다
+    const now = pressing?.el === pressed(target) ? pressing : describe(target);
+    pressing = null;
+    if (!now) return;
+    steps(now.before);
+    if (trail.length < MOST) trail.push(now);
+  }
+
+  /** 이 도구로 그 단추의 글을 바꿨으면 다른 쪽 이름. ponytail: 저장하고 또 바꾼 단추는 한 번 치만 안다 */
+  function renamed(step, list) {
+    for (const c of list.filter((x) => x.textChange)) {
+      const inside = resolve(c.selector, c.tag);
+      if (c.selector !== step.selector && !c.selector.startsWith(`${step.selector} > `) && !(inside && resolve(step.selector, step.tag)?.contains(inside))) continue;
+      const names = [squash(c.textChange.before), squash(c.textChange.after)].sort((a, b) => b.length - a.length);
+      const at = names.findIndex((n) => n && step.text.includes(n));
+      const alt = at < 0 ? '' : clip(step.text.replace(names[at], () => names[1 - at]));
+      if (alt && !risky(alt)) return alt;
+    }
+    return step.alt;
+  }
 
   // ------------------------------------------------------------ 시험 모습 입히기
   // 요소의 style을 건드리지 않고 문서 스타일시트로 입힌다. 요소를 다시 그려도 그대로 입혀지고 CSP에도 걸리지 않는다.
@@ -245,10 +348,13 @@
 
   function ensure(el) {
     let c = changeOf(el);
+    const way = selected?.el === el && selected.steps;
+    if (c && way) c.steps = way;
     if (!c) {
       c = {
         id: Math.random().toString(36).slice(2), path: here(), selector: selectorOf(el), tag: el.localName, cls: classOf(el), classes: [...el.classList],
         component: components(el), text: cut(squash(el.textContent), 80), scope: 'one', count: sameShape(el).length, styles: {}, textChange: null, moved: null, notes: [],
+        steps: way || steps(),
       };
       state.changes.push(c);
     }
@@ -292,6 +398,7 @@
     selector: c.selector, tag: c.tag, classes: c.classes, component: c.component, text: c.text, scope: c.scope, count: Math.max(1, c.count),
     styles: Object.fromEntries(Object.entries(c.styles).map(([n, v]) => [n, { before: v.before, after: v.after }])),
     textChange: c.textChange, moved: c.moved && { x: c.moved.x, y: c.moved.y }, notes: c.notes.map((n) => n.text),
+    steps: (c.steps || []).map((s) => ({ ...s, alt: renamed(s, mine()) })),
   });
   const wellFormed = (k, v) => (typeof v === 'string' && v.toWellFormed ? v.toWellFormed() : v);
 
@@ -593,7 +700,7 @@
     change('scope', () => {
       const c = changeOf(el);
       if (scope === 'one' && resolve(c.selector, c.tag) !== el) { // 무리 중 다른 것을 보고 있었다면 그 요소로 옮긴다
-        Object.assign(c, { selector: selectorOf(el), text: cut(squash(el.textContent), 80), textChange: null });
+        Object.assign(c, { selector: selectorOf(el), text: cut(squash(el.textContent), 80), textChange: null, steps: selected.steps || steps() });
       }
       Object.assign(c, { scope, count: sameShape(el).length });
     });
@@ -745,7 +852,7 @@
   }
 
   function select(el) {
-    selected = el ? { el, selector: selectorOf(el) } : null;
+    selected = el ? { el, selector: selectorOf(el), steps: seen(el) && steps() } : null; // 숨은 것을 목록에서 골랐으면 전에 적은 순서를 둔다
     hovered = null;
     if (el) view = 'edit';
     if (el && state.folded && phone.matches) state.folded = false;
@@ -822,11 +929,29 @@
   const on = (names, run, options) => names.split(' ').forEach((n) => window.addEventListener(n, run, { capture: true, ...options }));
   const block = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
 
+  /** 이 도구를 누른 것을 사이트에 알리지 않는다. 바깥을 누르면 닫히는 팝업이 닫히지 않게. 우리 단추에는 사본을 건넨다. */
+  function keep(e) {
+    e.stopImmediatePropagation();
+    const at = e.composedPath()[0];
+    if (!e.isTrusted || !/^(pointerdown|mousedown|click)$/.test(e.type) || (e.type === 'click' && typing(at)) || at.type === 'color') return;
+    const { detail, clientX, clientY, button, buttons } = e;
+    if (!at.dispatchEvent(new e.constructor(e.type, { bubbles: true, cancelable: true, detail, clientX, clientY, button, buttons }))) e.preventDefault();
+  }
+  // 패널로 초점이 옮겨 온 것도 마찬가지다. 초점을 잃으면 닫히거나 도로 가져가는 팝업이 있다.
+  on('focusin focusout focus blur', (e) => { if (host && (e.relatedTarget === host || (ours(e) && e.type.startsWith('focus')))) e.stopImmediatePropagation(); });
+  on('contextmenu', (e) => { if (ours(e)) keep(e); });
+  on('wheel touchmove touchcancel', (e) => { if (ours(e)) keep(e); }, { passive: true });
+
   // 켜져 있는 동안 사이트의 링크·버튼·입력은 동작하지 않는다. 손가락 스크롤은 막지 않는다.
-  on('click dblclick auxclick mousedown mouseup submit dragstart', (e) => { if (active() && !ours(e)) block(e); });
-  on('touchstart touchend', (e) => { if (active() && !ours(e)) e.stopImmediatePropagation(); }, { passive: true });
+  on('click dblclick auxclick mousedown mouseup submit dragstart', (e) => {
+    if (ours(e)) keep(e);
+    else if (active()) block(e);
+    else if (e.type === 'click') remember(e);
+  });
+  on('touchstart touchend', (e) => { if (ours(e)) keep(e); else if (active()) e.stopImmediatePropagation(); }, { passive: true });
   on('pointerdown', (e) => {
-    if (!active() || ours(e)) return;
+    if (ours(e)) { keep(e); return; }
+    if (!active()) { pressing = e.isTrusted && e.isPrimary && e.target.nodeType === 1 ? describe(e.target) : null; return; }
     e.stopImmediatePropagation();
     if (typing(root.activeElement)) root.activeElement.blur(); // 쓰던 값을 먼저 반영
     if (!e.isPrimary || e.button) return;
@@ -841,9 +966,9 @@
     if (e.pointerType === 'mouse' && !e.buttons) { hovered = pick(e.clientX, e.clientY); place(); }
   });
   on('pointerup', (e) => {
+    if (active() && drag) { block(e); drag = null; press = null; sync(); return; }
+    if (ours(e)) { keep(e); return; }
     if (!active()) return;
-    if (drag) { block(e); drag = null; press = null; sync(); return; }
-    if (ours(e)) return;
     e.stopImmediatePropagation();
     if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 8) { const el = pick(e.clientX, e.clientY); if (el) select(el); }
     press = null;
@@ -973,6 +1098,20 @@ input[type=color].clear { opacity: .35 }
 @media (hover: none) { .handle { display: none } }
 `;
 
+  const modals = new Set(); // 열린 순서대로
+  /** 브라우저 기본 모달이 열리면 그 밖은 보이지도 눌리지도 않는다. 열려 있는 동안만 그 안의 맨 위층으로 들어간다. */
+  function dock() {
+    const open = [...document.querySelectorAll(':is(dialog:modal, [popover]:not([popover=manual]):popover-open)')];
+    for (const m of modals) if (!open.includes(m)) modals.delete(m);
+    open.forEach((m) => modals.add(m));
+    const top = [...modals].filter((m) => m.localName === 'dialog' && m.matches(':modal')).pop();
+    const home = [...modals].filter((m) => !top || top.contains(m)).pop() || document.documentElement;
+    if (host.parentNode === home) return;
+    home.append(host);
+    if (home === document.documentElement) host.removeAttribute('popover'); // 평소 자리
+    else { host.setAttribute('popover', 'manual'); host.showPopover?.(); }
+  }
+
   function mount() {
     host = document.createElement('screen-edit-panel');
     for (const [k, v] of Object.entries({ all: 'initial', position: 'fixed', 'z-index': '2147483647', left: '0', top: '0', width: '0', height: '0' })) host.style.setProperty(k, v, 'important');
@@ -996,7 +1135,7 @@ input[type=color].clear { opacity: .35 }
     root.append(hoverBox, box, panel, opener, toastBox);
     nameOpener();
     for (const n of ['keydown', 'keyup', 'keypress', 'input']) host.addEventListener(n, (e) => e.stopPropagation());
-    document.documentElement.append(host);
+    dock();
     window.visualViewport?.addEventListener('resize', place);
     phone.addEventListener('change', build);
     apply();
@@ -1011,13 +1150,14 @@ input[type=color].clear { opacity: .35 }
     let queued = false;
     const refresh = () => {
       queued = false;
-      if (!host.isConnected) document.documentElement.append(host);
-      if (path !== here()) { path = here(); selected = null; undoStack = []; redoStack = []; apply(); build(); return; } // 다른 화면으로 갔다
+      dock();
+      if (path !== here()) { path = here(); trail = []; selected = null; undoStack = []; redoStack = []; apply(); build(); return; } // 다른 화면으로 갔다
       apply();
       place();
     };
-    new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(refresh); } })
-      .observe(document, { subtree: true, childList: true, characterData: true });
+    const soon = () => { if (!queued) { queued = true; requestAnimationFrame(refresh); } };
+    new MutationObserver(soon).observe(document, { subtree: true, childList: true, characterData: true, attributeFilter: ['open'] });
+    on('toggle', soon);
     setInterval(refresh, 500); // 주소만 바뀌거나 그림이 늦게 떠서 자리가 밀린 경우
     window.addEventListener('storage', (e) => { if (e.key === KEY) { state = load(); apply(); build(); watchSoon(0); } });
   }

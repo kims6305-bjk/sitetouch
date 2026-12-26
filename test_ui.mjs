@@ -68,19 +68,53 @@ put('src/site.js', `// 프레임워크처럼 카드를 통째로 다시 그린�
 window.redraw = () => { const c = document.getElementById('cards'); c.innerHTML = c.innerHTML.replace(/고친 국밥/g, '국밥집');
   const t = document.getElementById('title'); const n = document.createElement('h1'); n.id = 'title'; n.textContent = '오늘 뭐 먹지?'; t.replaceWith(n) };
 document.addEventListener('keydown', (e) => { window.keys = (window.keys || '') + e.code });`);
+// 눌러야 나오는 화면들. 팝업은 바깥을 누르거나 초점을 잃으면 닫힌다.
+const green = (id, text) => `<p id="${id}" style="background:rgb(0, 200, 83)">${text}</p>`;
+put('src/views.html', page(`<main><h1 id="base">화면 모음</h1><button id="b-pop">팝업 보기</button> <button id="b-late">늦은 팝업</button> <button id="b-modal">기본 모달</button>
+<button id="b-over" popovertarget="over">가벼운 창</button> <button id="b-order">주문하기</button> <button id="b-write">조회 기록</button> <button id="b-fake">대신 누름</button>
+<div role="tablist"><button role="tab" id="t1">첫째 탭</button><button role="tab" id="t2">둘째 탭</button></div><section id="p1">첫째 내용</section><section id="p2" hidden>${green('in-tab', '탭 속 글')}</section>
+<details><summary>더 알아보기</summary>${green('in-fold', '접힌 글')}</details>
+<form id="f" onsubmit="return false"><input id="who"><input id="pw" type="password"><button id="b-form">다음</button></form>
+<button id="b-del">Delete it</button> <button id="b-icon" class="btn-logout"><i>&nbsp;</i></button> <a id="a-out" href="/other.html" onclick="event.preventDefault()">다른 쪽</a> <a id="a-in" href="#p1">안쪽 자리</a>
+<div id="late" class="pop" hidden>${green('in-late', '늦게 온 글')}</div><div id="order" class="pop" hidden>${green('in-order', '위험한 단추 뒤 글')}</div>
+<template id="tpl"><div id="pop" class="pop" tabindex="-1">${green('in-pop', '팝업 속 글')}<button id="b-x">팝업 닫기</button></div></template>
+<dialog id="modal">${green('in-modal', '모달 속 글')}<button id="b-close">모달 닫기</button></dialog><div id="over" popover>${green('in-over', '가벼운 창 글')}</div></main>`,
+'<style>.pop { position: fixed; top: 90px; left: 40px; width: 300px; padding: 20px; background: #fff; border: 1px solid } main button { font-size: 14px }</style><script src="/views.js" defer></script>'));
+put('src/views.js', `const $ = (id) => document.getElementById(id);
+const post = () => fetch('/write', { method: 'POST', body: 'x' });
+$('b-pop').onclick = () => { // 눌러야 DOM에 생긴다
+  document.body.append($('tpl').content.cloneNode(true));
+  let pop = $('pop'); const away = (e) => { if (!pop?.contains(e.target)) shut(); };
+  const shut = () => { const old = pop; pop = null; old?.remove(); for (const n of ['pointerdown', 'mousedown', 'click', 'touchstart', 'focusin']) window.removeEventListener(n, away, true); };
+  setTimeout(() => { for (const n of ['pointerdown', 'mousedown', 'click', 'touchstart', 'focusin']) window.addEventListener(n, away, true); });
+  pop.focus(); pop.addEventListener('focusout', (e) => { if (!pop?.contains(e.relatedTarget)) shut(); }); $('b-x').onclick = shut;
+};
+$('b-late').onclick = () => setTimeout(() => { $('late').hidden = false; }, 1500);
+$('b-order').onclick = () => { $('order').hidden = false; };
+$('b-modal').onclick = () => $('modal').showModal(); $('b-close').onclick = () => $('modal').close();
+$('b-write').onclick = () => { post(); $('late').hidden = false; };
+$('b-fake').onclick = () => $('t2').click();
+for (const n of [1, 2]) $('t' + n).onclick = () => { $('p1').hidden = n !== 1; $('p2').hidden = n !== 2; };
+`);
 put('app.py', `import http.server, sys
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a): super().__init__(*a, directory='src')
     def log_message(self, *a): pass
+    def do_POST(self):
+        with open(sys.argv[2], 'a') as f: f.write(self.path + '\\n')
+        self.rfile.read(int(self.headers.get('Content-Length') or 0))
+        self.send_response(204)
+        self.end_headers()
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
         if self.path.startswith('/csp'): self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:")
         super().end_headers()
 http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
 `);
+put('hidden/keep', '');
 put('sites.json', JSON.stringify([{
   id: 'demo', name: '동네 점심', live_url: 'https://example.invalid', source: ROOT, exclude: ['data', 'hidden'], sources: ['src/*.html', 'src/*.css'],
-  run: [PY, 'app.py', '{port}'], edit_port: EDIT, start_path: '/index.html', deploy: [PY, '-c', 'print("올림")'], hint: '연습용',
+  run: [PY, 'app.py', '{port}', join(ROOT, 'hidden/writes.log')], edit_port: EDIT, start_path: '/index.html', deploy: [PY, '-c', 'print("올림")'], hint: '연습용',
 }]));
 if (GROUP === 'en') cpSync(join(HERE, 'demo'), join(ROOT, 'shop'), { recursive: true });
 const env = {
@@ -442,6 +476,197 @@ async function korean() {
     const d = await open(pc, '/dark.html');
     await d.click('h1');
     await d.close();
+  });
+
+  // ---------------- 눌러야 나오는 화면
+  const fresh = async () => { // 저장된 것 없이 화면 모음을 연다
+    const clean = await pc.newPage();
+    await clean.goto(`${SITE}/style.css`);
+    await clean.evaluate(() => localStorage.clear());
+    await clean.close();
+    return open(pc, '/views.html', false);
+  };
+  const on = (p) => p.locator('.opener').click();
+  const off = (p) => p.locator('.switch').click();
+  const rewrite = async (p, sel, text) => { await p.click(sel); await ui(p, '문구').fill(text); };
+  const way = async (p, sel) => (await saved(p)).changes.find((c) => c.selector === sel).steps.map((s) => s.text || s.cls);
+  const store = async (p) => { // 저장하고 끝날 때까지. 새 요청의 번호
+    const old = requests();
+    await p.locator('.panel footer .main').click();
+    const id = await until(() => requests().find((r) => !old.includes(r)), '요청');
+    const s = await until(() => { const v = readRequest(id, 'status.json'); return !['queued', 'processing'].includes(v.status) && v; }, '처리', 150000);
+    return { id, s, result: s.status === 'done' && readRequest(id, 'result.json') };
+  };
+  const writes = () => { try { return readFileSync(join(ROOT, 'hidden/writes.log'), 'utf8').split('\n').filter(Boolean).length; } catch { return 0; } };
+  const greenIn = async (id, name) => { // 사진에 대상의 바탕색이 얼마나 있는지
+    const p = await pc.newPage();
+    const count = await p.evaluate(async (src) => {
+      const img = new Image(); img.src = src; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data; let n = 0;
+      for (let i = 0; i < d.length; i += 4) n += Math.abs(d[i]) < 6 && Math.abs(d[i + 1] - 200) < 6 && Math.abs(d[i + 2] - 83) < 6;
+      return n;
+    }, `data:image/png;base64,${readFileSync(join(ROOT, 'data/requests', id, name)).toString('base64')}`);
+    await p.close();
+    return count;
+  };
+
+  await test('여는 순서: 팝업·탭·접기·모달·늦은 팝업을 한 번에 저장해도 각각 확인된다', async () => {
+    const p = await fresh();
+    await p.click('#b-pop');
+    await on(p);
+    assert.equal(await p.locator('#in-pop').count(), 1, '편집을 켜도 바깥을 누르면 닫히는 팝업이 남는다');
+    await rewrite(p, '#in-pop', '팝업 속 새 글');
+    await ui(p, '글자 크기 늘리기').click();
+    await ui(p, '되돌리기').click();
+    assert.equal(await p.locator('#in-pop').innerText(), '팝업 속 새 글', '패널을 만지는 동안에도 남는다');
+    await off(p);
+    await p.click('#b-x');
+    await p.click('#t2');
+    await key(p, 'KeyE', 'ㄷ', 1);
+    await rewrite(p, '#in-tab', '탭 속 새 글');
+    await off(p);
+    await p.click('summary');
+    await on(p);
+    await rewrite(p, '#in-fold', '접힌 새 글');
+    await off(p);
+    await p.click('#b-late');
+    await p.locator('#in-late').waitFor();
+    await on(p);
+    await rewrite(p, '#in-late', '늦게 온 새 글');
+    await off(p);
+    await p.evaluate(() => { document.getElementById('late').hidden = true; });
+    await p.click('#b-modal');
+    await on(p);
+    await rewrite(p, '#in-modal', '모달 속 새 글');
+    assert.deepEqual([await way(p, '#in-pop'), await way(p, '#in-tab'), await way(p, '#in-fold'), await way(p, '#in-late'), await way(p, '#in-modal')],
+      [['팝업 보기'], ['둘째 탭'], ['둘째 탭', '더 알아보기'], ['둘째 탭', '더 알아보기', '늦은 팝업'], ['둘째 탭', '더 알아보기', '기본 모달']], '닫은 화면은 순서에서 빠진다');
+    const { id, s, result } = await store(p);
+    assert.deepEqual([s.kind, s.status, result.verdict, result.checked], ['direct', 'done', 'pass', 5], JSON.stringify([s, result]));
+    for (const name of ['before.png', 'after.png']) assert.ok(await greenIn(id, name) > 2000, `${name}에 첫 항목이 보임`);
+    writeFileSync(join(SHOTS, 'opened-after.png'), readFileSync(join(ROOT, 'data/requests', id, 'after.png')));
+    assert.match(readFileSync(join(ROOT, 'data/requests', id, 'request.md'), 'utf8'), /둘째 탭" ` → ` "더 알아보기" ` → ` "늦은 팝업"/);
+    await p.close();
+  });
+
+  await test('여는 순서: 새로고침 뒤 저장, 고친 단추를 거쳐도 찾는다', async () => {
+    const p = await fresh();
+    await on(p);
+    await rewrite(p, '#b-modal', '기본 창 열기');
+    await off(p);
+    await p.click('#b-modal');
+    await on(p);
+    await rewrite(p, '#in-modal', '모달 속 고친 글');
+    await p.reload();
+    await p.locator('.panel').waitFor();
+    await rewrite(p, '#base', '화면 전부');
+    assert.deepEqual([await way(p, '#in-modal'), await way(p, '#base')], [['기본 창 열기'], []], '새로 연 뒤에 고친 것은 처음부터 센다');
+    await off(p);
+    await p.click('#t2');
+    await p.evaluate(() => history.pushState(null, '', '/views.html?n=2'));
+    await on(p);
+    await p.click('#in-tab');
+    await field(p, '글자 크기 (px)', '20');
+    assert.deepEqual(await way(p, '#in-tab'), [], '다른 경로로 가면 처음부터 센다');
+    await p.evaluate(() => history.back());
+    await until(() => p.locator('.panel footer .main').innerText().then((t) => t === '저장 (3)'), '돌아옴');
+    const { s, result } = await store(p);
+    assert.deepEqual([s.status, result.verdict, result.checked], ['done', 'pass', 3], JSON.stringify([s, result]));
+    await p.close();
+  });
+
+  await test('모달 안에서 고치고, 닫고 다시 여는 것은 그대로', async () => {
+    const p = await fresh();
+    const home = () => p.locator('screen-edit-panel').evaluate((e) => [e.parentNode.localName, e.hasAttribute('popover')]);
+    await p.click('#b-modal');
+    await on(p);
+    assert.equal(await p.locator('#modal').evaluate((e) => e.matches(':modal')), true);
+    await p.click('#in-modal');
+    await field(p, '글자 크기 (px)', '30');
+    assert.equal(await css(p, '#in-modal', 'font-size'), '30px');
+    await p.keyboard.press('Escape');
+    assert.equal(await p.locator('#modal').evaluate((e) => e.open), true, '편집 중 Esc는 선택만 푼다');
+    await off(p);
+    for (const shut of [() => p.click('#b-close'), () => p.keyboard.press('Escape')]) {
+      await shut();
+      await until(async () => (await home()).join() === 'html,false', '닫히면 제자리');
+      assert.equal(await p.locator('#modal').evaluate((e) => e.open), false);
+      assert.ok(await p.locator('.opener').isVisible());
+      await p.click('#b-modal');
+      await until(async () => (await home()).join() === 'dialog,true', '다시 열어도 위에');
+    }
+    await p.click('#b-close');
+    await p.click('#b-over'); // 바깥을 누르면 브라우저가 스스로 닫는 창
+    await until(async () => (await home())[1], '가벼운 창 안으로');
+    await on(p);
+    await p.click('#in-over');
+    assert.match(await who(p), /가벼운 창 글/);
+    await p.close();
+  });
+
+  await test('안전: 기억하지 않는 클릭과 입력한 값', async () => {
+    const p = await fresh();
+    const sent = [];
+    p.on('request', (r) => { if (r.url().endsWith('/__edit/save')) sent.push(r.postData()); });
+    await p.fill('#who', 'kim-아무개-7');
+    await p.fill('#pw', 'hunter2-비밀');
+    for (const word of ['보내기', '저장', '삭제', '결제', '주문', '계좌 이체', '로그인', '로그아웃', '동의함', 'Send', 'Save', 'Delete', 'Pay now', 'Order', 'Transfer', 'Log in', 'Sign out', 'I agree']) {
+      await p.evaluate((w) => { const b = document.getElementById('b-late'); b.textContent = w; b.onclick = () => { b.dataset.n = `${(+b.dataset.n || 0) + 1}번`; }; }, word);
+      await p.click('#b-late');
+      assert.match(await p.locator('#b-late').getAttribute('data-n'), /번/, '사이트에서는 그대로 눌린다');
+    }
+    await p.evaluate(() => { document.getElementById('b-late').textContent = `${document.getElementById('who').value} 님 보기`; });
+    await p.click('#b-late'); // 입력한 글이 섞인 단추
+    for (const sel of ['#who', '#pw', '#b-form', '#b-del', '#b-icon', '#a-out', '#b-order']) await p.click(sel, { position: { x: 5, y: 5 } });
+    await p.evaluate(() => document.getElementById('t2').click());
+    await p.evaluate(() => document.getElementById('t1').click());
+    await on(p);
+    await rewrite(p, '#in-order', '위험한 단추 뒤 새 글');
+    assert.deepEqual(await way(p, '#in-order'), [], '위험한 단추·제출·링크·입력칸·가짜 클릭');
+    await off(p);
+    await p.evaluate(() => { document.getElementById('order').hidden = true; });
+    await p.click('#a-in'); // 대조군
+    await p.click('#b-fake');
+    await on(p);
+    await p.click('#in-tab');
+    await field(p, '글자 크기 (px)', '21');
+    assert.deepEqual(await way(p, '#in-tab'), ['대신 누름'], '평범한 단추는 기억하고, 그것이 만든 가짜 클릭은 뺀다');
+    await press(p, '원래대로');
+    const { id, s } = await store(p);
+    assert.equal(s.status, 'delegated', '확인하지 못한 글은 바로 저장하지 않는다');
+    assert.match(readFileSync(join(ROOT, 'data/requests', id, 'request.md'), 'utf8'), /보이지 않아/);
+    const file = join(ROOT, 'data/work/demo/src/views.html');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('위험한 단추 뒤 글', '위험한 단추 뒤 새 글'));
+    const result = JSON.parse(finish(id));
+    assert.deepEqual([result.verdict, result.checks[0].result], ['fail', 'hidden'], '값이 맞아도 안 보이면 통과가 아니다');
+    await fetch(`${HOME}api/confirm`, { method: 'POST', headers: { Origin: HOME.slice(0, -1), 'X-Screen-Edit': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+    const everywhere = [JSON.stringify(await p.evaluate(() => ({ ...localStorage }))), ...sent,
+      execFileSync('/bin/sh', ['-c', `cat data/requests/*/*.json data/requests/*/*.md data/logs/* 2>/dev/null; true`], { cwd: ROOT, maxBuffer: 1e8 }).toString()].join('\n');
+    assert.ok(sent.length === 1 && everywhere.includes('위험한 단추 뒤 새 글'), '찾는 자리가 맞음');
+    for (const secret of ['hunter2', 'kim-아무개']) assert.ok(!everywhere.includes(secret), secret);
+    await p.close();
+  });
+
+  await test('안전: 다시 밟을 때 쓰기 요청이 나가지 않는다', async () => {
+    const p = await fresh();
+    const none = writes();
+    await p.click('#b-write');
+    await until(() => writes() === none + 1, '대조군: 그냥 누르면 한 건');
+    await on(p);
+    await rewrite(p, '#in-late', '늦게 온 다른 글');
+    assert.deepEqual(await way(p, '#in-late'), ['조회 기록']);
+    await ui(p, '글자 크기 늘리기').click(); // 전달로 보내 finish까지 같은 순서를 밟게
+    const { id, s } = await store(p);
+    assert.equal(s.status, 'delegated');
+    const file = join(ROOT, 'data/work/demo/src/views.html');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('늦게 온 새 글', '늦게 온 다른 글').replace('id="in-late" style="', 'id="in-late" style="font-size: 17px; '));
+    const result = JSON.parse(finish(id));
+    assert.deepEqual([result.verdict, result.checked], ['pass', 2], JSON.stringify(result));
+    for (const name of ['before.png', 'after.png']) assert.ok(await greenIn(id, name) > 2000, `${name}에 보임`);
+    assert.equal(writes(), none + 1, '촬영 두 번에 0건');
+    await until(async () => (await saved(p)).sent.length === 0, '걷힘'); // 다음 시험의 화면을 새로고침하지 않게
+    await p.close();
   });
 
   await test('저장: 실패하면 남고, 나눠 보내고, 끝난 것만 걷는다', async () => {

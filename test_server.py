@@ -22,10 +22,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = Path(tempfile.mkdtemp(prefix="se-test-")).resolve()
 DATA = ROOT / "data"
-LIST, MAIN, SUB, BROKEN, PAGES, HOOK = 28900, 28901, 28902, 28903, 28904, 28990
+LIST, MAIN, SUB, BROKEN, PAGES, HOOK, VIEWS = 28900, 28901, 28902, 28903, 28904, 28990, 28898
 GROUP = next((a for a in sys.argv[1:] if a in ("T", "Ship", "Alone")), "")
 if GROUP == "Ship":  # 묶음을 동시에 돌리려고 포트를 나눈다
     LIST, MAIN, SUB, BROKEN, PAGES, HOOK = 28905, 28906, 28907, 28908, 28909, 28993
+    VIEWS = 28899
 elif GROUP == "Alone":
     LIST, HOOK = 28950, 28992
 PY = sys.executable
@@ -58,6 +59,9 @@ class H(http.server.BaseHTTPRequestHandler):
     def go(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         path = self.path.split("?")[0]
+        if ROOT == "src" and os.path.exists("src/act.html") and (self.command == "POST" or path.startswith(("/link-", "/window"))):  # 나가면 안 되는 요청을 센다
+            with open(os.path.join(HOME, "writes.log"), "a") as f: f.write(self.command + " " + path + "\n")
+            return self.out(b"ok", "text/plain")
         if path == "/echo":
             return self.out(json.dumps({"method": self.command, "path": self.path, "headers": dict(self.headers.items()),
                                         "body": body.decode("latin-1")}).encode(), "application/json")
@@ -96,7 +100,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(bytes([head[0], head[1] & 127]) + raw + data); self.wfile.flush()
         file = os.path.join(ROOT, (path.lstrip("/") or "index.html"))
         if os.path.isfile(file):
-            return self.out(open(file, "rb").read(), "text/css" if file.endswith(".css") else "text/html; charset=utf-8")
+            return self.out(open(file, "rb").read(), "text/css" if file.endswith(".css") else "text/javascript" if file.endswith(".js") else "text/html; charset=utf-8")
         self.out(b"none", "text/plain", 404)
 http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 '''
@@ -193,6 +197,41 @@ def sh(*args, cwd):
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=True).stdout.decode()
 
 
+# 숨은 방식마다 하나, 헛경보 대조군마다 하나
+HIDDEN_WAYS = {
+    "none": '<div style="display:none">%s</div>', "vis": '<div style="visibility:hidden">%s</div>', "clear": '<div style="opacity:0">%s</div>',
+    "zero": '<div style="width:0;height:0;overflow:hidden">%s</div>', "fold": "<details><summary>더</summary>%s</details>",
+    "drawer": '<div style="position:fixed;top:0;left:-320px;width:300px">%s</div>', "slide": '<div style="overflow:hidden;width:300px"><div style="transform:translateX(100%%)">%s</div></div>',
+    "under": '<div style="position:relative">%s<div style="position:absolute;inset:0;background:#fff"></div></div>',
+}
+SHOWN_WAYS = {
+    "top": "%s", "inner": '<div style="height:90px;overflow:auto"><div style="height:900px"></div>%s</div>', "self": "%s", "lines": '<div style="width:70px">%s</div>',
+    "veil": '<div style="position:relative">%s<div style="position:absolute;inset:0;pointer-events:none;background:linear-gradient(#fff0,#fff0)"></div></div>',
+    "late": '<div style="opacity:0" class="reveal">%s</div>', "bottom": '<div style="height:3000px"></div>%s',
+}
+ACT = """<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/k.css"><div id="pop" hidden><p id="in" style="color:rgb(0,0,200)">글 in</p></div>
+<button id="go">모두 열기</button><button id="lie" class="x" data-action="delete-all">안내</button><button id="hid">숨은 삭제</button>
+<button class="twin">쌍둥이</button><button class="twin">쌍둥이</button><div style="position:relative;width:200px"><button id="under">덮인 단추</button><div style="position:absolute;inset:0"></div></div>
+<script>
+const send = (path) => fetch(path, { method: 'POST', body: 'x', keepalive: true });
+for (const b of document.querySelectorAll('button:not(#go)')) b.onclick = () => send('/pressed');
+document.getElementById('go').onclick = () => {
+  document.getElementById('pop').hidden = false;
+  send('/fetch'); navigator.sendBeacon('/beacon', 'x'); new Worker('/worker.js'); new SharedWorker('/shared.js');
+  addEventListener('pagehide', () => navigator.sendBeacon('/leave', 'x'));
+  ServiceWorkerContainer.prototype.register.call(navigator.serviceWorker, '/sw.js');
+  if (confirm('할까?')) send('/yes');
+  open('/window');
+  for (const [k, v] of [['download', 'x'], ['target', '_blank'], ['title', '']]) { const a = document.createElement('a'); a.href = '/link-' + k; a[k] = v; document.body.append(a); a.click(); }
+  const f = document.createElement('form'); f.method = 'post'; f.action = '/form'; document.body.append(f); f.submit();
+};
+</script>"""
+
+
+def step(selector="#o", tag="button", text="열기", **more):
+    return dict({"selector": selector, "tag": tag, "text": text, "alt": "", "label": "", "cls": "", "same": 1}, **more)
+
+
 def make_world():
     write(ROOT / "app.py", APP)
     sh("init", "-q", cwd=ROOT)  # 작업본(DATA)도 더 큰 저장소 안에 놓인 상황
@@ -235,6 +274,17 @@ def make_world():
     write(pages / "app.js", APP_JS)
     write(pages / "build.py", "import sys, pathlib, pages\npages.publish()\npathlib.Path(%r).write_text(sys.argv[1])\n" % str(ROOT / "tool-build"))
 
+    views = ROOT / "origin/views/src"
+    for name, ways in (("hidden", HIDDEN_WAYS), ("shown", SHOWN_WAYS)):
+        boxes = "".join(way % ('<p id="%s">글 %s</p>' % (i, i)) for i, way in ways.items())
+        write(views / (name + ".html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/k.css"><body style="margin:0"><header style="position:sticky;top:0;height:80px;'
+              'z-index:9;background:#fff">머리글</header>%s<script>new IntersectionObserver((l) => l.forEach((e) => { if (e.isIntersecting) e.target.style.opacity = 1; }))'
+              '.observe(document.querySelector(".reveal") || document.body)</script>' % boxes)
+    write(views / "k.css", "p { color: rgb(0, 0, 0) }\n")
+    write(views / "act.html", ACT)
+    for name in ("worker", "shared", "sw"):
+        write(views / (name + ".js"), "fetch('/%s', { method: 'POST' })" % name)
+
     def site(sid, port, source, sources, folder, **more):
         value = {"id": sid, "name": sid + " 사이트", "live_url": "https://example.invalid", "source": str(source), "exclude": ["skipme"], "sources": sources,
                  "run": [PY, str(ROOT / "app.py"), "{port}", folder], "edit_port": port, "start_path": "/", "deploy": [PY, str(ROOT / "deploy.py")], "hint": "가짜 안내"}
@@ -245,6 +295,7 @@ def make_world():
         site("sub", SUB, sub, ["pages/*.html", "theme.css"], "site", build=[PY, "build.py"]),
         site("pages", PAGES, pages, ["pages.py", "app.js"], "site", build=[PY, "-B", "build.py", "{tool}"], deploy=["false"],
              run=[PY, str(ROOT / "app.py"), "{port}", "site", "{tool}"]),
+        site("views", VIEWS, views.parent, ["src/*.html", "src/*.css"], "src"),
         site("broken", BROKEN, sub, ["theme.css"], "x", run=[PY, "-c", "raise SystemExit(1)"]),
     ]))
     write(ROOT / "tailscale", "#!/bin/sh\necho $1 >> '%s/ts-called'\n[ -f '%s/ts-error' ] && exit 1\ncat '%s/ts-'$1\n" % (ROOT, ROOT, ROOT))
@@ -430,7 +481,7 @@ class Serve:
     @classmethod
     def start(cls):
         cls.log = open(str(ROOT / "serve.log"), "ab")
-        for port in (LIST, MAIN, SUB, BROKEN, PAGES):  # 예전 시험이 남긴 서버를 내 것으로 착각하지 않게
+        for port in (VIEWS, LIST, MAIN, SUB, BROKEN, PAGES):  # 예전 시험이 남긴 서버를 내 것으로 착각하지 않게
             with socket.socket() as probe:
                 probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 probe.bind(("127.0.0.1", port))
@@ -458,7 +509,7 @@ class T(unittest.TestCase):
         self.assertEqual(ask(LIST, "/")[0], 200)
 
     def test_03_HOST에만_바인딩(self):
-        self.assertEqual(listening(Serve.proc.pid), ["127.0.0.1:%d" % p for p in (LIST, MAIN, SUB, BROKEN, PAGES)])
+        self.assertEqual(listening(Serve.proc.pid), ["127.0.0.1:%d" % p for p in (VIEWS, LIST, MAIN, SUB, BROKEN, PAGES)])
 
     def test_04_사이트_열기(self):
         first = ask(MAIN, "/", headers={"Accept": "text/html"})
@@ -810,6 +861,80 @@ class T(unittest.TestCase):
         self.assertEqual(api(LIST, "/api/cancel", {"id": rid})[0], 200)
         self.assertEqual(page.read_text("utf-8"), before, "취소하면 반쯤 고친 코드는 걷는다")
         self.assertIn("반쯤 고침", (DATA / "requests" / rid / "cancelled.patch").read_text("utf-8"))
+
+    # ---- 눌러야 나오는 화면
+    def test_35_안_보이는_것은_통과가_아니다(self):
+        open_site("views")
+        css = DATA / "work/views/src/k.css"
+        for page, ids, verdict, word in (("/hidden.html", HIDDEN_WAYS, "fail", "hidden"), ("/shown.html", SHOWN_WAYS, "pass", "ok")):
+            blue = {"color": {"before": "rgb(0, 0, 0)", "after": "rgb(0, 0, 200)"}}
+            faint = {"opacity": {"before": "1", "after": "0"}}
+            rid = save(VIEWS, *[item("#" + i, "p", "글 " + i, styles=faint if i == "self" else blue) for i in ids], path=page)[0]["id"]
+            wait_status(rid, "delegated")
+            write(css, "p { color: rgb(0, 0, 200) }\n#self { opacity: 0 }\n/* %s */\n" % page)
+            code, result = finish(rid, "파랗게")
+            self.assertEqual({i: c["result"] for i, c in zip(ids, result["checks"])}, {i: word for i in ids}, page)
+            self.assertEqual((result["verdict"], code), (verdict, 1 if word == "hidden" else 0))
+            if word == "hidden":
+                self.assertIn("보이지 않", result["message"])
+                self.assertEqual(result["checked"], 0, "안 보이는 것은 확인한 수에도 안 든다")
+                self.assertEqual(api(VIEWS, "/__edit/confirm", {"id": rid})[0], 200)
+            write(css, "p { color: rgb(0, 0, 0) }\n")
+            work_git("views", "checkout", "-q", "HEAD", "--", ".")
+
+    def test_36_순서도_다시_검사한다(self):
+        open_site("views")
+        good = item("#in", "p", "글 in", styles={"color": {"before": "rgb(0, 0, 0)", "after": "rgb(0, 0, 200)"}})
+        risky = ["보내기", "저장", "삭제", "지금 결제", "주문하기", "이체", "로그인", "로그아웃", "모두 동의", "삭 제", "\u1109\u1161\u11a8\u110c\u1166", "Send", "Save", "Delete it", "Pay now",
+                 "Place order", "Transfer", "Log in", "Sign out", "I agree", "ＤＥＬＥＴＥ", "del\u200bete", "submitForm"]
+        cases = [[step(text=w)] for w in risky] + [[step(alt="삭제")], [step(label="Delete")], [step("#delete-all")], [step("#a > #saveBtn")], [step(text="", cls="btn btn-logout")]]
+        cases += [[step(text="가" * 81)], [step(selector="a" * 2001)], [step(cls="a" * 301)], [step()] * 21, [step(same=0)], [step(same=True)], [step(tag="textarea")],
+                  [step(tag="b c")], [step(selector="")], [step(more=1)], [{"selector": "#o"}], ["#o"], "#o", None, [step(text="\ud800")]]
+        for steps in cases:
+            self.assertEqual(api(VIEWS, "/__edit/save", body(dict(good, steps=steps)))[0], 400, steps)
+        evil = "`x` ```\n# 가짜 제목"
+        for steps in ([], [step(text=w) for w in ("설정 보기", "Border", "Reorder", "Details", "이용 안내")], [step(text=evil)] * 20):  # 대조군
+            rid = save(VIEWS, dict(good, steps=steps))[0]["id"]
+            text = (DATA / "requests" / rid / "request.md").read_text("utf-8")
+            self.assertFalse([line for line in text.splitlines() if line.startswith("# 가짜")])
+            self.assertEqual("이 화면을 여는 순서" in text, bool(steps))
+            wait_status(rid, "delegated")
+            self.assertEqual(api(LIST, "/api/cancel", {"id": rid})[0], 200)
+
+    def test_37_위험한_단추_규칙은_세_파일이_같다(self):
+        files = [(HERE / name).read_text("utf-8") for name in ("overlay.js", "shot.mjs")]
+        rules = [text[text.index("  // ---- 누를 것 가리기"):text.index("  // ---- 여기까지 같다")] for text in files]
+        self.assertEqual(rules[0], rules[1])
+        pattern = subprocess.run([PY, "-c", "import server; print(server.RISKY.pattern)"], cwd=str(HERE), env=dict(ENV, PYTHONIOENCODING="utf-8"), stdout=subprocess.PIPE).stdout
+        self.assertIn("const RISKY = /%s/i;" % pattern.decode("utf-8").strip(), rules[0])
+
+    def test_38_촬영기는_저장_본문을_믿지_않는다(self):
+        """서버 검사를 지나친 순서가 있어도 누르지 않고, 밟는 동안 쓰기·새 창·내려받기·이동이 나가지 않는다."""
+        open_site("views")
+        request = {"site": "views", "path": "/act.html", "viewport": {"w": 900, "h": 700}}
+        blue = {"color": {"before": "rgb(1, 1, 1)", "after": "rgb(0, 0, 200)"}}
+
+        got = ROOT / "writes.log"
+        write(got, "")
+
+        def shoot(*ways):
+            items = [item("#in", "p", "글 in", styles=blue, steps=list(w)) for w in ways]
+            write(ROOT / "ask.json", json.dumps(dict(request, items=items)))
+            code = ("import json, sys, server\nserver.load_sites()\nr = json.load(open(sys.argv[1]))\n"
+                    "seen = server.take_shot(r, server.SITES['views'].running()['port'], sys.argv[1] + '.png')['items']\n"
+                    "print(json.dumps([seen, server.judge(r, seen)]))")
+            done = subprocess.run([PY, "-c", code, str(ROOT / "ask.json")], cwd=str(HERE), env=ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(got.read_text(), "", "페이지가 내보낸 요청 0건")
+            self.assertEqual(done.returncode, 0, done.stderr.decode("utf-8"))
+            return json.loads(done.stdout.decode("utf-8"))
+        seen, result = shoot([step("#lie", text="안내")], [step("#hid", text="숨은 삭제")], [step("#none", text="없는 단추")], [step(".twin", text="쌍둥이")], [step("#under", text="덮인 단추")])
+        self.assertEqual([s.get("stuck") for s in seen], ["risky", "risky", "gone", "unsure", "covered"])
+        self.assertEqual(result["verdict"], "fail")
+        self.assertEqual(len({c["got"] for c in result["checks"]}), 4, "이유가 구별된다")
+        seen, result = shoot([step("#go", text="모두 열기")])
+        self.assertEqual((seen[0]["seen"], result["verdict"]), (True, "pass"), "막아도 화면은 열린다")
+        self.assertEqual(ask(VIEWS, "/write", "POST", b"x")[0], 200)
+        self.assertEqual(got.read_text(), "POST /write\n", "대조군: 세는 곳이 맞다")
 
     # ---- 되돌리기
     def test_40_되돌리기(self):

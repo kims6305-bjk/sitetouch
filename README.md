@@ -65,6 +65,7 @@ It isn't a site builder. It edits sites whose code you already have.
 2. If you only changed wording, and that text can be found in exactly one place, the code in the copy is edited right away. If the page doesn't show the new text afterward, the edit is undone and handed to the agent.
 3. For anything else, you get one sentence to paste into your agent. It points to a file with the full request.
 4. When the agent runs the finish command from that file, sitetouch opens the page and compares the values. A check that couldn't run is never reported as passed.
+   You can also edit popups, tabs, and collapsed sections. Open them with editing off, then turn editing on. sitetouch remembers what you pressed to get there and presses it again when it checks. If the thing you changed isn't visible on the page, it isn't reported as passed, even when the values match.
 5. Press **Apply to source** to copy the changes into your folder. It makes a backup first and stops if you changed the same file in the meantime.
 
 If you pass `--deploy "npm run deploy"` to `add`, the last step also runs your deploy command.
@@ -102,11 +103,14 @@ Only devices signed in to your own Tailscale account can open it.
 - On your own computer, anyone logged in to that computer can open it. Keep that in mind on shared machines.
 - It runs your site's dev server and, if you set one, your deploy command. Only connect projects you trust.
 - Page text is passed to the agent as data, separate from your notes. That lowers the risk of a page tricking the agent, but doesn't remove it. Read the diff before you apply.
+- Checks press buttons again. Buttons that look hard to undo (send, save, delete, pay, log in, and so on), form submits, and links to other addresses are never remembered or pressed, and what you type is never recorded. Once the presses start, the page can't send write requests, open windows, download files, or navigate away.
+- Not blocked: addresses that change data on a plain GET, and WebSockets opened inside a web worker. Requests your site sends by itself while first loading still go out, as before.
+- Views that these rules keep closed, or that only open by keyboard or hover, end up as **Needs a check**. Look at them yourself and confirm.
 - `data/` holds copies of your project and page photos. Git ignores it, so keep it that way.
 
 ## Tested
 
-- 50 server tests and 24 browser tests pass on macOS (Chrome) and Debian Linux (Chromium).
+- 54 server tests and 29 browser tests pass on macOS (Chrome). The version before popup and tab support also passed on Debian Linux (Chromium).
 - New Next.js, Vite + React, and Astro projects were each taken through add, edit, save, check, and apply on macOS.
 - Not tested yet: a real Android or iOS device (phone tests use Chrome's phone mode), WSL, and Safari or Firefox.
 
